@@ -211,6 +211,30 @@ SYNCLIB=/opt/gcc-x86_64-w64-mingw32/x86_64-w64-mingw32/lib/libsynchronization.a
 [ -f "$SYNCLIB" ] || SYNCLIB=""
 echo "SYNCLIB=$SYNCLIB"
 
+# ---------------------------------------------------------------- 4b. CRT 预检
+# 官方 VLC win64 使用 msvcrt 运行时。工具链若是 UCRT 变体、或链接参数里混入
+# libucrt，编出的插件就会与主程序各用一套堆管理 -> 跨 CRT 释放触发堆破坏崩溃。
+step "4b/6 校验工具链 CRT（必须 msvcrt）"
+MSVCRT_LIB=$(x86_64-w64-mingw32-gcc -print-file-name=libmsvcrt.a 2>/dev/null || echo "libmsvcrt.a")
+if [ ! -f "$MSVCRT_LIB" ]; then
+    echo "::error::工具链找不到 libmsvcrt.a（当前为 UCRT 变体），无法与官方 msvcrt 包对齐，请换用 msvcrt 版 mingw-w64 镜像"
+    exit 10
+fi
+echo "libmsvcrt.a: $MSVCRT_LIB"
+printf '#include <stdio.h>\nint main(void){puts("crt-probe");return 0;}\n' > /tmp/crtprobe.c
+if x86_64-w64-mingw32-gcc /tmp/crtprobe.c -o /tmp/crtprobe.exe 2>/tmp/crtprobe.log; then
+    CRTDEPS=$(x86_64-w64-mingw32-objdump -p /tmp/crtprobe.exe | awk '/DLL Name/{print $3}' | tr '\n' ' ')
+    echo "探测程序导入: $CRTDEPS"
+    if echo "$CRTDEPS" | grep -qi "api-ms-win-crt"; then
+        echo "::error::工具链为 UCRT 变体（探测程序导入 api-ms-win-crt-*），与官方 VLC 的 msvcrt 不兼容，中止构建"
+        exit 10
+    fi
+    echo "CRT 预检通过: msvcrt"
+else
+    echo "::warning::CRT 探测程序编译失败，跳过预检（详见下）"
+    tail -5 /tmp/crtprobe.log || true
+fi
+
 # ---------------------------------------------------------------- 5. 配置
 # configure.sh 内部按 $(dirname $0)/../../../configure 定位，必须在源码根目录执行
 step "5/6 configure（复用官方 configure.sh）"
@@ -379,14 +403,10 @@ else
     sed -i 's#[^ ]*module\.rc\.lo##g' "$SRC/modules/Makefile"
 fi
 
-# mingw 运行库：Qt 静态库引用 __imp___p___argc 等 stdio 符号，必须显式链接
-MINGW_LIBS=""
-for L in ucrt msvcrt; do
-    LF=$(x86_64-w64-mingw32-gcc -print-file-name="lib$L.a" 2>/dev/null || echo "lib$L.a")
-    if [ -f "$LF" ]; then
-        MINGW_LIBS="$MINGW_LIBS -l$L"
-    fi
-done
+# mingw 运行库：Qt 静态库引用 __imp___p___argc 等 stdio 符号，需要显式链接 msvcrt。
+# 严禁再追加 -lucrt：官方 VLC win64 全包使用 msvcrt 运行时，一旦混入 UCRT，
+# 插件与主程序就会各用一套堆管理，跨 CRT 释放内存直接触发 RtlFreeHeap 堆破坏崩溃。
+MINGW_LIBS="-lmsvcrt"
 MOD_LIBS=$(grep -m1 -E "^LIBS *=" "$SRC/modules/Makefile" | sed 's/^LIBS *= *//' || true)
 echo "mingw 运行库: ${MINGW_LIBS:-（无）}"
 echo "modules LIBS: $MOD_LIBS"
@@ -430,4 +450,23 @@ if [ "$FOUND" = "0" ]; then
     exit 3
 fi
 ls -la /build/out/
+
+# ---------------------------------------------------------------- 7. 产物 CRT 门禁
+# 出包前再验一次：产物绝不能导入 UCRT，否则与官方 msvcrt 主程序混用必崩。
+step "6/6 校验产物 CRT"
+CRT_BAD=0
+for DLL in /build/out/*.dll; do
+    [ -f "$DLL" ] || continue
+    DEPS=$(x86_64-w64-mingw32-objdump -p "$DLL" | awk '/DLL Name/{print $3}' | tr '\n' ' ')
+    echo "$(basename "$DLL"): $DEPS"
+    if echo "$DEPS" | grep -qi "api-ms-win-crt"; then
+        echo "::error::$(basename "$DLL") 导入了 UCRT（api-ms-win-crt-*），与官方 VLC 的 msvcrt 运行时不兼容，拒绝出包"
+        echo "$DEPS" | tr ' ' '\n' | grep -i "api-ms-win-crt" | sort -u
+        CRT_BAD=1
+    fi
+done
+if [ "$CRT_BAD" -ne 0 ]; then
+    exit 11
+fi
+echo "产物 CRT 校验通过"
 echo "OK"

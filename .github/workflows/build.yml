@@ -233,6 +233,19 @@ jobs:
           echo "strip 后: $AFTER 字节"
           echo "BUILT_DLL_SIZE=$AFTER" >> "$GITHUB_ENV"
 
+          # CRT 门禁：官方 VLC win64 全包为 msvcrt，插件若导入 UCRT 会导致
+          # 跨 CRT 堆破坏（ntdll!RtlFreeHeap 崩溃），必须直接拦下不出包。
+          echo "--- 导入表校验 ---"
+          DEPS=$(x86_64-w64-mingw32-objdump -p out/libqt_plugin.dll | awk '/DLL Name/{print $3}')
+          echo "$DEPS" | tr '\n' ' '; echo
+          if echo "$DEPS" | grep -qi "api-ms-win-crt"; then
+            echo "::error::libqt_plugin.dll 导入了 UCRT（api-ms-win-crt-*），与官方 msvcrt 运行时不一致，拒绝出包"
+            echo "$DEPS" | grep -i "api-ms-win-crt" | sort -u
+            exit 1
+          fi
+          echo "$DEPS" | grep -qi "^msvcrt.dll$" || echo "::warning::未发现 msvcrt.dll 导入，请复核"
+          echo "CRT 校验通过: msvcrt"
+
       - name: Download official win64 packages
         run: |
           set -euo pipefail
