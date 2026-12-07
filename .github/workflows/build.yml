@@ -319,6 +319,19 @@ jobs:
           InstallDirRegKey HKLM "Software\VideoLAN\VLC" ""
           RequestExecutionLevel admin
           SetCompressor /SOLID lzma
+          !macro ASSOCREG EXT PROGID DESC
+            WriteRegStr HKCU "Software\Classes\${PROGID}" "" "${DESC}"
+            WriteRegStr HKCU "Software\Classes\${PROGID}\DefaultIcon" "" "$INSTDIR\vlc.exe,0"
+            WriteRegStr HKCU "Software\Classes\${PROGID}\shell\open\command" "" '"$INSTDIR\vlc.exe" "%1"'
+            WriteRegStr HKCU "Software\Classes\${EXT}\OpenWithProgids" "${PROGID}" ""
+            WriteRegStr HKCU "Software\VideoLAN\VLC\Capabilities\FileAssociations" "${EXT}" "${PROGID}"
+          !macroend
+
+          !macro ASSOCUNREG EXT PROGID
+            DeleteRegValue HKCU "Software\Classes\${EXT}\OpenWithProgids" "${PROGID}"
+            DeleteRegKey HKCU "Software\Classes\${PROGID}"
+            DeleteRegValue HKCU "Software\VideoLAN\VLC\Capabilities\FileAssociations" "${EXT}"
+          !macroend
           !insertmacro MUI_PAGE_DIRECTORY
           !insertmacro MUI_PAGE_INSTFILES
           !insertmacro MUI_LANGUAGE "SimpChinese"
@@ -332,10 +345,49 @@ jobs:
             CreateShortCut "$SMPROGRAMS\VLC Enhanced\VLC media player.lnk" "$INSTDIR\vlc.exe"
             CreateShortCut "$DESKTOP\VLC media player.lnk" "$INSTDIR\vlc.exe"
             WriteRegStr HKLM "Software\VideoLAN\VLC" "" "$INSTDIR"
+          ; ---- 应用身份注册：让系统把 vlc.exe 识别为独立应用 ----
+          WriteRegStr HKCU "Software\Classes\Applications\vlc.exe" "FriendlyAppName" "VLC media player (Enhanced)"
+          WriteRegStr HKCU "Software\Classes\Applications\vlc.exe\DefaultIcon" "" "$INSTDIR\vlc.exe,0"
+          WriteRegStr HKCU "Software\Classes\Applications\vlc.exe\shell\open\command" "" '"$INSTDIR\vlc.exe" "%1"'
+          WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\vlc.exe" "" "$INSTDIR\vlc.exe"
+          WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\vlc.exe" "Path" "$INSTDIR"
+
+          ; ---- Capabilities + RegisteredApplications：默认应用列表可见、可设为默认 ----
+          WriteRegStr HKCU "Software\VideoLAN\VLC\Capabilities" "ApplicationName" "VLC media player (Enhanced)"
+          WriteRegStr HKCU "Software\VideoLAN\VLC\Capabilities" "ApplicationDescription" "VLC 增强版：竖屏自适应窗口、画面单击暂停、简体中文界面"
+          WriteRegStr HKCU "Software\VideoLAN\VLC\Capabilities" "ApplicationIcon" "$INSTDIR\vlc.exe,0"
+          WriteRegStr HKCU "Software\RegisteredApplications" "VLC media player (Enhanced)" "Software\VideoLAN\VLC\Capabilities"
+
+          ; ---- 修正历史版本写错的 VLC.vlc 命令路径 ----
+          WriteRegStr HKCU "Software\Classes\VLC.vlc" "" "VLC 播放列表"
+          WriteRegStr HKCU "Software\Classes\VLC.vlc\DefaultIcon" "" "$INSTDIR\vlc.exe,0"
+          WriteRegStr HKCU "Software\Classes\VLC.vlc\shell\open\command" "" '"$INSTDIR\vlc.exe" "%1"'
+          !insertmacro ASSOCREG ".mp4" "VLC.mp4" "MP4 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".mkv" "VLC.mkv" "MKV 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".avi" "VLC.avi" "AVI 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".mov" "VLC.mov" "MOV 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".flv" "VLC.flv" "FLV 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".wmv" "VLC.wmv" "WMV 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".webm" "VLC.webm" "WebM 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".ts" "VLC.tsV" "TS 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".m4v" "VLC.m4v" "M4V 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".mpg" "VLC.mpg" "MPG 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".mpeg" "VLC.mpeg" "MPEG 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".3gp" "VLC.3gp" "3GP 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".ogv" "VLC.ogv" "OGV 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".asf" "VLC.asf" "ASF 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".m2ts" "VLC.m2ts" "M2TS 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".vob" "VLC.vob" "VOB 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".rmvb" "VLC.rmvb" "RMVB 视频 (VLC Enhanced)"
+          !insertmacro ASSOCREG ".f4v" "VLC.f4v" "F4V 视频 (VLC Enhanced)"
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VLCEnhanced" "DisplayName" "VLC ${VERSION} Enhanced"
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VLCEnhanced" "DisplayVersion" "${VERSION}"
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VLCEnhanced" "Publisher" "dx-y"
             WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VLCEnhanced" "UninstallString" "$INSTDIR\uninstall-enhanced.exe"
+          WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VLCEnhanced" "DisplayIcon" "$INSTDIR\vlc.exe,0"
+          WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VLCEnhanced" "InstallLocation" "$INSTDIR"
+          WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VLCEnhanced" "NoModify" 1
+          WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VLCEnhanced" "NoRepair" 1
           SectionEnd
 
           Section "Uninstall"
@@ -343,7 +395,30 @@ jobs:
             Delete "$DESKTOP\VLC media player.lnk"
             RMDir /r "$SMPROGRAMS\VLC Enhanced"
             DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VLCEnhanced"
-            DeleteRegKey HKLM "Software\VideoLAN\VLC"
+            !insertmacro ASSOCUNREG ".mp4" "VLC.mp4"
+          !insertmacro ASSOCUNREG ".mkv" "VLC.mkv"
+          !insertmacro ASSOCUNREG ".avi" "VLC.avi"
+          !insertmacro ASSOCUNREG ".mov" "VLC.mov"
+          !insertmacro ASSOCUNREG ".flv" "VLC.flv"
+          !insertmacro ASSOCUNREG ".wmv" "VLC.wmv"
+          !insertmacro ASSOCUNREG ".webm" "VLC.webm"
+          !insertmacro ASSOCUNREG ".ts" "VLC.tsV"
+          !insertmacro ASSOCUNREG ".m4v" "VLC.m4v"
+          !insertmacro ASSOCUNREG ".mpg" "VLC.mpg"
+          !insertmacro ASSOCUNREG ".mpeg" "VLC.mpeg"
+          !insertmacro ASSOCUNREG ".3gp" "VLC.3gp"
+          !insertmacro ASSOCUNREG ".ogv" "VLC.ogv"
+          !insertmacro ASSOCUNREG ".asf" "VLC.asf"
+          !insertmacro ASSOCUNREG ".m2ts" "VLC.m2ts"
+          !insertmacro ASSOCUNREG ".vob" "VLC.vob"
+          !insertmacro ASSOCUNREG ".rmvb" "VLC.rmvb"
+          !insertmacro ASSOCUNREG ".f4v" "VLC.f4v"
+          DeleteRegKey HKCU "Software\Classes\Applications\vlc.exe"
+          DeleteRegKey HKCU "Software\Classes\VLC.vlc"
+          DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\vlc.exe"
+          DeleteRegKey HKCU "Software\VideoLAN\VLC\Capabilities"
+          DeleteRegValue HKCU "Software\RegisteredApplications" "VLC media player (Enhanced)"
+          DeleteRegKey HKLM "Software\VideoLAN\VLC"
           SectionEnd
           NSI
           makensis -V2 \
