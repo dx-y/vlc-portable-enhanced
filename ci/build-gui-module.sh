@@ -407,19 +407,32 @@ fi
 # 严禁再追加 -lucrt：官方 VLC win64 全包使用 msvcrt 运行时，一旦混入 UCRT，
 # 插件与主程序就会各用一套堆管理，跨 CRT 释放内存直接触发 RtlFreeHeap 堆破坏崩溃。
 MINGW_LIBS="-lmsvcrt"
-# 探测: Qt 静态库（qcoreapplication.o）引用 __imp___p___argc，需要 msvcrt 侧的 __p___argc
-cat > /tmp/argcprobe.c <<'EOF'
-extern int *__cdecl __p___argc(void);
-int main(void) { return __p___argc() ? 0 : 1; }
+MSVCRT_LIB=$(x86_64-w64-mingw32-gcc -print-file-name=libmsvcrt.a)
+echo "libmsvcrt.a: $MSVCRT_LIB"
+echo "libmsvcrt argc 符号: $(x86_64-w64-mingw32-nm -g "$MSVCRT_LIB" 2>/dev/null | grep -E " I __imp___argc$" || echo 无)"
+
+# msvcrt 的导入库只导出 __imp___argc（int*），不导出 __p___argc()。
+# 而 contrib 的静态 libQt5Core.a（qcoreapplication.o::isArgvModified）通过
+# dllimport 槽 __imp___p___argc 调用它，因此 msvcrt 单链会 undefined reference。
+# 为了不引入 UCRT（跨 CRT 堆破坏崩溃），这里在插件内提供等价实现：
+# 直接返回 msvcrt.dll 导出的 argc 指针，语义与 __p___argc() 一致。
+cat > /tmp/crt_shim.c <<'EOF'
+typedef int *(__cdecl *p_argc_fn)(void);
+extern int *__imp___argc;
+static int *__cdecl vlc_shim_p_argc(void) { return __imp___argc; }
+p_argc_fn __imp___p___argc = vlc_shim_p_argc;
 EOF
-if x86_64-w64-mingw32-gcc /tmp/argcprobe.c -o /tmp/argcprobe.exe -lmsvcrt 2>/tmp/argcprobe.log; then
-    ARGC_PROBE="msvcrt 提供 __p___argc"
-else
-    ARGC_PROBE="msvcrt 缺少 __p___argc: $(tail -2 /tmp/argcprobe.log | tr '\n' '|')"
+if x86_64-w64-mingw32-nm -g "$MSVCRT_LIB" 2>/dev/null | grep -qE " I __imp___argv$"; then
+cat >> /tmp/crt_shim.c <<'EOF'
+typedef char ***(__cdecl *p_argv_fn)(void);
+extern char ***__imp___argv;
+static char ***__cdecl vlc_shim_p_argv(void) { return __imp___argv; }
+p_argv_fn __imp___p___argv = vlc_shim_p_argv;
+EOF
+echo "shim: 已补充 __p___argv"
 fi
-echo "argc 探测: $ARGC_PROBE"
-NMHIT=$(x86_64-w64-mingw32-nm -g "$(x86_64-w64-mingw32-gcc -print-file-name=libmsvcrt.a)" 2>/dev/null | grep -i "argc" | head -5 | tr '\n' '|' || true)
-echo "libmsvcrt argc 符号: ${NMHIT:-无}"
+x86_64-w64-mingw32-gcc -c -O2 -o /tmp/crt_shim.o /tmp/crt_shim.c
+echo "msvcrt 兼容 shim: /tmp/crt_shim.o"
 MOD_LIBS=$(grep -m1 -E "^LIBS *=" "$SRC/modules/Makefile" | sed 's/^LIBS *= *//' || true)
 echo "mingw 运行库: ${MINGW_LIBS:-（无）}"
 echo "modules LIBS: $MOD_LIBS"
@@ -428,7 +441,7 @@ QT_OK=0
 for T in "gui/qt/libqt_plugin.la" "libqt_plugin.la"; do
     echo "--- 尝试目标: modules/$T"
     set +e
-    make -j"$(nproc)" -C modules "$T" LIBS="$MINGW_LIBS $MOD_LIBS $MINGW_LIBS" > /tmp/mk_qt.log 2>&1
+    make -j"$(nproc)" -C modules "$T" LIBS="/tmp/crt_shim.o $MINGW_LIBS $MOD_LIBS $MINGW_LIBS" > /tmp/mk_qt.log 2>&1
     RC=$?
     set -e
     tail -25 /tmp/mk_qt.log
