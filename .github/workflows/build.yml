@@ -220,6 +220,22 @@ jobs:
         if: always()
         run: sudo chown -R "$(id -u):$(id -g)" . || true
 
+      - name: Surface build failure reason
+        if: failure()
+        run: |
+          set -uo pipefail
+          if [ ! -f build.log ]; then
+            echo "::error::未找到 build.log，无法提取失败原因"
+            exit 0
+          fi
+          echo "build.log 行数: $(wc -l < build.log)"
+          ERRL=$(grep -nE "error|Error|undefined reference|cannot find|No such file|not found" build.log | tail -40 | tr '\n' '|' | tr -d '%\r' || true)
+          echo "::error title=build.log 错误行::${ERRL:0:6000}"
+          HEADL=$(grep -nE "^\[|步骤|step |CRT 预检|配置|configure" build.log | head -30 | tr '\n' '|' | tr -d '%\r' || true)
+          echo "::error title=build.log 阶段::${HEADL:0:3000}"
+          TAIL=$(tail -c 5000 build.log | tr '\n' '|' | tr -d '%\r' || true)
+          echo "::error title=build.log 尾部::${TAIL:0:5000}"
+
       - name: Verify built dll
         run: |
           set -euo pipefail
