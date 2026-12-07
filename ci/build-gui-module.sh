@@ -427,6 +427,11 @@ for T in "gui/qt/libqt_plugin.la" "libqt_plugin.la"; do
     echo "--- 目标失败 (rc=$RC): modules/$T"
     grep -n "@@CONTRIB_PREFIX@@" /tmp/mk_qt.log | head -5 || true
     grep -nE "libtool:   error|undefined reference|not found" /tmp/mk_qt.log | head -12 || true
+    # 把关键报错抬到 workflow 注解，避免只能翻容器内日志
+    ERRS=$(grep -E "undefined reference|libtool: +error|cannot find|No such file|error:" /tmp/mk_qt.log | head -8 | tr -d '%\r' | tr '\n' '|')
+    TAIL8=$(tail -8 /tmp/mk_qt.log | tr -d '%\r' | tr '\n' '|')
+    echo "::error title=编译失败-目标$T-rc$RC::${ERRS:0:900}"
+    echo "::error title=编译日志尾部::${TAIL8:0:900}"
 done
 
 if [ "$QT_OK" -ne 1 ]; then
