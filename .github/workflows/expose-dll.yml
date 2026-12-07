@@ -1,0 +1,33 @@
+name: Expose DLL
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  expose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch release package and extract plugin
+        run: |
+          set -e
+          curl -sSL -o v.7z "https://github.com/dx-y/vlc-portable-enhanced/releases/download/v3.0.24-enhanced/vlc-3.0.24-enhanced-win64.7z"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full > /dev/null
+          7z x v.7z -oext -y > /dev/null
+          find ext -name libqt_plugin.dll -exec ls -l {} \;
+          mkdir -p pub
+          cp "$(find ext -name libqt_plugin.dll | head -1)" pub/libqt_plugin.dll
+          sha256sum pub/libqt_plugin.dll
+      - name: Push plugin to asset branch
+        run: |
+          set -e
+          git init repo && cd repo
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b asset
+          cp ../pub/libqt_plugin.dll .
+          git add libqt_plugin.dll
+          git commit -m "asset: libqt_plugin.dll from v3.0.24-enhanced build"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" asset
