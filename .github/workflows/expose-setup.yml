@@ -1,0 +1,32 @@
+name: Expose Setup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  expose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch setup exe and split
+        run: |
+          set -e
+          curl -sSL -o setup.exe "https://github.com/dx-y/vlc-portable-enhanced/releases/download/v3.0.24-enhanced/vlc-3.0.24-enhanced-win64-setup.exe"
+          ls -l setup.exe
+          sha256sum setup.exe > setup.sha256
+          cat setup.sha256
+          split -b 15000000 -d -a 2 setup.exe part.
+          ls -l part.*
+      - name: Push parts to asset branch
+        run: |
+          set -e
+          git init repo && cd repo
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b asset
+          cp ../part.* ../setup.sha256 .
+          git add -A
+          git commit -m "asset: setup.exe parts from v3.0.24-enhanced build"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" asset
